@@ -1,27 +1,61 @@
-from fastapi import FastAPI,  HTTPException
-import uuid
+from fastapi import FastAPI, HTTPException, Depends, Request
+from sqlalchemy.orm import Session
+import models
+from auth_utils import verify_token
+from database import SessionLocal,engine
 import requests
-from logging import Logger
+
+models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
-d = {}
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+from jose import jwt
+from datetime import datetime, timedelta
+
+SECRET_KEY_SERVICE = "supersecret"
+ALGORITHM = "HS256"
+
+def create_service_token():
+    payload = {
+        "service": "payment_service",
+        "exp": datetime.utcnow() + timedelta(minutes=5)
+    }
+    return jwt.encode(payload, SECRET_KEY_SERVICE, algorithm=ALGORITHM)
 
 @app.post("/payment")
-def crate_order(payment_method, order_id):
-    payment_id = str(uuid.uuid1())
-    print("The Payment Id is created", payment_id)
-    print(order_id)
-    print(f"http://localhost:8001/get_order/{order_id}")
-    try:
-        order = requests.get(f"http://localhost:8001/get_order/{order_id}")
-    except:
-        print("The url is not working or not valid")
-    print("The url is fine", order)
+def crate_order(
+    order_id: int,
+    amount: float,
+    request: Request,
+    user=Depends(verify_token),
+    db: Session = Depends(get_db)
+):
+    token = create_service_token()
+
+    order = requests.get(
+        f"http://localhost:8002/internal/get_order/{order_id}",
+        headers={"Authorization": f"Bearer {token}"}
+    )
+    print(order.status_code)
+
     if order.status_code != 200:
         raise HTTPException(status_code=404, detail="Order not found")
-    print("We got the order", order)
-    order_data = order.json()
-    payable_amount = order_data["value"]
-    d[payment_id] = {"payment_id": payment_id,"paymnet_method": payment_method, "order_id": order_id}
-    return f"Your payable amount is {payable_amount}"
+
+    new_payment = models.Payment(
+        order_id=order_id,
+        amount=amount,
+        status="success",
+        user_id=user["sub"]
+    )
+
+    db.add(new_payment)
+    db.commit()
+
+    return {"message": "Payment created"}

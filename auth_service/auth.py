@@ -4,7 +4,7 @@ from passlib.context import CryptContext
 
 SECRET_KEY = "Jugal"
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
+ACCESS_TOKEN_EXPIRE_MINUTES = 6000000
 
 pwd_context = CryptContext(schemes=["bcrypt"])
 
